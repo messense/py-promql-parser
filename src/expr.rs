@@ -11,6 +11,8 @@ use promql_parser::parser::{
 use pyo3::exceptions::{PyNotImplementedError, PyOverflowError, PyValueError};
 use pyo3::{IntoPyObjectExt, prelude::*};
 
+use crate::duration::PyDuration;
+
 fn std_to_signed(d: StdDuration) -> PyResult<SignedDuration> {
     SignedDuration::try_from(d).map_err(|e| PyOverflowError::new_err(e.to_string()))
 }
@@ -499,13 +501,13 @@ pub struct PySubqueryExpr {
     #[pyo3(get, set)]
     expr: Py<PyAny>,
     #[pyo3(get, set)]
-    offset: Option<SignedDuration>,
+    offset: Option<PyDuration>,
     #[pyo3(get, set)]
     at: Option<PyAtModifier>,
     #[pyo3(get, set)]
-    range: SignedDuration,
+    range: PyDuration,
     #[pyo3(get, set)]
-    step: Option<SignedDuration>,
+    step: Option<PyDuration>,
 }
 
 impl PySubqueryExpr {
@@ -522,10 +524,13 @@ impl PySubqueryExpr {
         } = expr;
         let initializer = PyClassInitializer::from(parent).add_subclass(PySubqueryExpr {
             expr: PyExpr::create(py, *expr)?,
-            offset: offset.map(offset_to_signed).transpose()?,
+            offset: offset
+                .map(offset_to_signed)
+                .transpose()?
+                .map(PyDuration::from),
             at: at.map(|at| at.into()),
-            range: std_to_signed(range)?,
-            step: step.map(std_to_signed).transpose()?,
+            range: PyDuration::from(std_to_signed(range)?),
+            step: step.map(std_to_signed).transpose()?.map(PyDuration::from),
         });
         Py::new(py, initializer)?.into_py_any(py)
     }
@@ -535,17 +540,17 @@ impl PySubqueryExpr {
 impl PySubqueryExpr {
     fn __str__(&self, py: Python) -> PyResult<String> {
         let expr_str: String = self.expr.call_method0(py, "__str__")?.extract(py)?;
-        let range_str = format_signed_duration(&self.range);
+        let range_str = format_signed_duration(&self.range.0);
         let step_str = match &self.step {
-            Some(s) => format!(":{}", format_signed_duration(s)),
+            Some(s) => format!(":{}", format_signed_duration(&s.0)),
             None => String::new(),
         };
         let offset_str = match &self.offset {
-            Some(d) if d.as_secs() < 0 => {
-                format!(" offset -{}", format_signed_duration(d))
+            Some(d) if d.0.as_secs() < 0 => {
+                format!(" offset -{}", format_signed_duration(&d.0))
             }
             Some(d) => {
-                format!(" offset {}", format_signed_duration(d))
+                format!(" offset {}", format_signed_duration(&d.0))
             }
             None => String::new(),
         };
@@ -785,7 +790,7 @@ pub struct PyVectorSelector {
     #[pyo3(get, set)]
     matchers: PyMatchers,
     #[pyo3(get, set)]
-    offset: Option<SignedDuration>,
+    offset: Option<PyDuration>,
     #[pyo3(get, set)]
     at: Option<PyAtModifier>,
 }
@@ -822,19 +827,22 @@ impl PyVectorSelector {
         let initializer = PyClassInitializer::from(parent).add_subclass(PyVectorSelector {
             name,
             matchers: py_matchers,
-            offset: offset.map(offset_to_signed).transpose()?,
+            offset: offset
+                .map(offset_to_signed)
+                .transpose()?
+                .map(PyDuration::from),
             at: at.map(|at| at.into()),
         });
         Py::new(py, initializer)?.into_py_any(py)
     }
 
-    fn format_offset(offset: &Option<SignedDuration>) -> String {
+    fn format_offset(offset: &Option<PyDuration>) -> String {
         match offset {
-            Some(d) if d.as_secs() < 0 => {
+            Some(d) if d.0.as_secs() < 0 => {
                 format!(
                     " offset -{}",
                     promql_parser::util::duration::display_duration(&StdDuration::from_secs(
-                        d.as_secs().unsigned_abs()
+                        d.0.as_secs().unsigned_abs()
                     ))
                 )
             }
@@ -842,7 +850,7 @@ impl PyVectorSelector {
                 format!(
                     " offset {}",
                     promql_parser::util::duration::display_duration(&StdDuration::from_secs(
-                        d.as_secs() as u64
+                        d.0.as_secs() as u64
                     ))
                 )
             }
@@ -870,7 +878,7 @@ pub struct PyMatrixSelector {
     #[pyo3(get, set)]
     vector_selector: Py<PyAny>,
     #[pyo3(get, set)]
-    range: SignedDuration,
+    range: PyDuration,
 }
 
 impl PyMatrixSelector {
@@ -882,7 +890,7 @@ impl PyMatrixSelector {
         let vector_selector = PyVectorSelector::create(py, vs)?;
         let initializer = PyClassInitializer::from(parent).add_subclass(PyMatrixSelector {
             vector_selector,
-            range: std_to_signed(range)?,
+            range: PyDuration::from(std_to_signed(range)?),
         });
         Py::new(py, initializer)?.into_py_any(py)
     }
@@ -896,12 +904,12 @@ impl PyMatrixSelector {
         let name: Option<String> = vs.getattr("name")?.extract()?;
         let matchers: PyMatchers = vs.getattr("matchers")?.extract()?;
         let at: Option<PyAtModifier> = vs.getattr("at")?.extract()?;
-        let offset: Option<SignedDuration> = vs.getattr("offset")?.extract()?;
+        let offset: Option<PyDuration> = vs.getattr("offset")?.extract()?;
 
         let name_str = name.as_deref().unwrap_or("");
         let matchers_str = matchers.__str__();
         let range_str = promql_parser::util::duration::display_duration(&StdDuration::from_secs(
-            self.range.as_secs() as u64,
+            self.range.0.as_secs() as u64,
         ));
         let at_str = match &at {
             Some(at) => format!(" {}", at.__str__()),
