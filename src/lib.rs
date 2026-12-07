@@ -2,10 +2,12 @@ use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDelta;
 
+mod duration;
 mod expr;
 
 use jiff::SignedDuration;
 
+use self::duration::PyDuration;
 use self::expr::{PyExpr, PyFunction};
 use ::promql_parser::parser::{
     AggregateExpr, BinaryExpr, Call, Expr, MatrixSelector, ParenExpr, SubqueryExpr, UnaryExpr,
@@ -21,16 +23,16 @@ fn parse(py: Python, input: &str) -> PyResult<Py<PyAny>> {
 fn parse_duration<'p>(py: Python<'p>, duration: &str) -> PyResult<Bound<'p, PyDelta>> {
     let duration =
         ::promql_parser::util::duration::parse_duration(duration).map_err(PyValueError::new_err)?;
-    let signed = SignedDuration::try_from(duration)
-        .map_err(|e| PyOverflowError::new_err(e.to_string()))?;
-    signed.into_pyobject(py)
+    let signed =
+        SignedDuration::try_from(duration).map_err(|e| PyOverflowError::new_err(e.to_string()))?;
+    PyDuration::from(signed).into_pyobject(py)
 }
 
 #[pyfunction]
 fn display_duration(delta: Bound<'_, PyDelta>) -> PyResult<String> {
-    let signed: SignedDuration = delta.extract()?;
-    let duration = std::time::Duration::try_from(signed)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let signed = delta.extract::<PyDuration>()?.0;
+    let duration =
+        std::time::Duration::try_from(signed).map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(::promql_parser::util::duration::display_duration(&duration))
 }
 
