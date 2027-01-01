@@ -468,9 +468,9 @@ dependencies = [
 
 [[package]]
 name = "promql-parser"
-version = "0.11.1"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66a8af6f5cd47af26d5447890e5e18ff5531e9daaf9c93ca2e9226d8f0a784c0"
+checksum = "3e1954514a45b2dff5a70894d0ade413cbc0e1345db3caed0ffd2f3d268afe23"
 dependencies = [
  "cfgrammar",
  "chrono",
